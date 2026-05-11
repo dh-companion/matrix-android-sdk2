@@ -84,6 +84,7 @@ import org.matrix.rustcomponents.sdk.crypto.ShieldState
 import org.matrix.rustcomponents.sdk.crypto.SignatureVerification
 import org.matrix.rustcomponents.sdk.crypto.setLogger
 import timber.log.Timber
+import uniffi.matrix_sdk_crypto.CollectStrategy
 import uniffi.matrix_sdk_crypto.DecryptionSettings
 import uniffi.matrix_sdk_crypto.LocalTrust
 import uniffi.matrix_sdk_crypto.TrustRequirement
@@ -426,6 +427,25 @@ internal class OlmMachine @Inject constructor(
                 val contentString = adapter.toJson(content)
                 val encrypted = inner.encrypt(roomId, eventType, contentString)
                 adapter.fromJson(encrypted)!!
+            }
+
+    @Throws(CryptoStoreException::class)
+    suspend fun encryptToDevice(userId: String, deviceId: String, eventType: String, content: Content): Any? =
+            withContext(coroutineDispatchers.io) {
+                val adapter = moshi.adapter<Content>(Map::class.java)
+                val request = inner.createEncryptedToDeviceRequest(
+                        userId,
+                        deviceId,
+                        eventType,
+                        adapter.toJson(content),
+                        CollectStrategy.ALL_DEVICES
+                )
+                if (request !is Request.ToDevice) {
+                    return@withContext null
+                }
+
+                val messages = adapter.fromJson(request.body)?.get(userId) as? Map<*, *>
+                messages?.get(deviceId)
             }
 
     /**

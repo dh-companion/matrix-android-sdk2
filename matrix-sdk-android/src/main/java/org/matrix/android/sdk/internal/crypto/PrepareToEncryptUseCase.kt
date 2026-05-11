@@ -156,7 +156,7 @@ internal class PrepareToEncryptUseCase @Inject constructor(
         }
     }
 
-    private suspend fun claimMissingKeys(roomMembers: List<String>) = keyClaimLock.withLock {
+    suspend fun claimMissingKeys(roomMembers: List<String>) = keyClaimLock.withLock {
         val request = olmMachine.getMissingSessions(roomMembers)
         // This request can only be a keys claim request.
         when (request) {

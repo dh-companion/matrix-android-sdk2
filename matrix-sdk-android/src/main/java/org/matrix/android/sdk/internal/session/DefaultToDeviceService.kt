@@ -16,14 +16,23 @@
 
 package org.matrix.android.sdk.internal.session
 
+import org.matrix.android.sdk.api.failure.Failure
 import org.matrix.android.sdk.api.session.ToDeviceService
+import org.matrix.android.sdk.api.session.crypto.MXCryptoError
 import org.matrix.android.sdk.api.session.crypto.model.MXUsersDevicesMap
 import org.matrix.android.sdk.api.session.events.model.Content
+import org.matrix.android.sdk.api.session.events.model.EventType
+import org.matrix.android.sdk.internal.crypto.OlmMachine
+import org.matrix.android.sdk.internal.crypto.PrepareToEncryptUseCase
 import org.matrix.android.sdk.internal.crypto.tasks.SendToDeviceTask
+import org.matrix.rustcomponents.sdk.crypto.CryptoStoreException
+import timber.log.Timber
 import javax.inject.Inject
 
 internal class DefaultToDeviceService @Inject constructor(
         private val sendToDeviceTask: SendToDeviceTask,
+        private val olmMachine: OlmMachine,
+        private val prepareToEncrypt: PrepareToEncryptUseCase,
 ) : ToDeviceService {
 
     override suspend fun sendToDevice(eventType: String, targets: Map<String, List<String>>, content: Content, txnId: String?) {
@@ -47,25 +56,25 @@ internal class DefaultToDeviceService @Inject constructor(
     }
 
     override suspend fun sendEncryptedToDevice(eventType: String, targets: Map<String, List<String>>, content: Content, txnId: String?) {
-        // TODO add to rust-ffi
-        /*
-        val payloadJson = mapOf(
-                "type" to eventType,
-                "content" to content
-        )
-        val sendToDeviceMap = MXUsersDevicesMap<Any>()
+        val userIds = targets.keys.toList()
+        olmMachine.ensureUsersKeys(userIds)
+        prepareToEncrypt.claimMissingKeys(userIds)
 
-        // Should I do an ensure olm session?
-        targets.forEach { (userId, deviceIdList) ->
-            deviceIdList.forEach { deviceId ->
-                cryptoStore.getUserDevice(userId, deviceId)?.let { deviceInfo ->
-                    sendToDeviceMap.setObject(userId, deviceId, encryptEventContent(payloadJson, listOf(deviceInfo)))
+        val sendToDeviceMap = MXUsersDevicesMap<Any>()
+        targets.forEach { (userId, deviceIds) ->
+            deviceIds.forEach { deviceId ->
+                try {
+                    sendToDeviceMap.setObject(userId, deviceId, olmMachine.encryptToDevice(userId, deviceId, eventType, content))
+                } catch (failure: CryptoStoreException) {
+                    Timber.e(failure, "## sendEncryptedToDevice(): cannot encrypt for device $deviceId")
                 }
             }
         }
 
-        sendToDevice(EventType.ENCRYPTED, sendToDeviceMap, txnId)
+        if (sendToDeviceMap.isEmpty) {
+            throw Failure.CryptoError(MXCryptoError.Base(MXCryptoError.ErrorType.UNABLE_TO_ENCRYPT, "No devices to encrypt for"))
+        }
 
-         */
+        sendToDevice(EventType.ENCRYPTED, sendToDeviceMap, txnId)
     }
 }
