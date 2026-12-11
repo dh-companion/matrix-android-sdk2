@@ -13,7 +13,7 @@ afterEvaluate {
                 from components.release
                 groupId = 'org.matrix.android'
                 artifactId = 'matrix-android-sdk2'
-                version = '1.6.50-custom'
+                version = '1.6.66-custom'
             }
         }
     }
